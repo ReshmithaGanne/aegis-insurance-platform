@@ -1,0 +1,231 @@
+{
+  "info": {
+    "name": "Aegis Insurance API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Demo end-to-end API requests. Register roles only for local development."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080/api"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "policyId",
+      "value": "1"
+    },
+    {
+      "key": "claimId",
+      "value": "1"
+    }
+  ],
+  "item": [
+    {
+      "name": "Register policyholder",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fullName\": \"Demo Policyholder\",\n  \"email\": \"policyholder@example.com\",\n  \"password\": \"DemoPass123!\",\n  \"role\": \"POLICYHOLDER\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/register"
+      }
+    },
+    {
+      "name": "Login policyholder",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "if (pm.response.code === 200) { pm.collectionVariables.set('token', pm.response.json().token); }"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"policyholder@example.com\",\n  \"password\": \"DemoPass123!\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login"
+      }
+    },
+    {
+      "name": "Create policy",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"policyNumber\": \"POL-DEMO-001\",\n  \"policyholderId\": 1,\n  \"policyType\": \"PROPERTY\",\n  \"coverageAmount\": 50000,\n  \"premiumAmount\": 500,\n  \"startDate\": \"2026-01-01\",\n  \"endDate\": \"2027-12-31\"\n}"
+        },
+        "url": "{{baseUrl}}/policies"
+      }
+    },
+    {
+      "name": "Submit valid claim",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"policyId\": 1,\n  \"policyholderId\": 1,\n  \"claimType\": \"PROPERTY\",\n  \"incidentDate\": \"2026-10-01\",\n  \"claimAmount\": 500,\n  \"incidentDescription\": \"Demo incident within coverage\"\n}"
+        },
+        "url": "{{baseUrl}}/claims"
+      }
+    },
+    {
+      "name": "Submit invalid policy claim",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"policyId\": 999999,\n  \"policyholderId\": 1,\n  \"claimType\": \"PROPERTY\",\n  \"incidentDate\": \"2026-10-01\",\n  \"claimAmount\": 500,\n  \"incidentDescription\": \"Invalid policy test\"\n}"
+        },
+        "url": "{{baseUrl}}/claims"
+      }
+    },
+    {
+      "name": "Get claim",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": "{{baseUrl}}/claims/{{claimId}}"
+      }
+    },
+    {
+      "name": "My claims",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/claims/my-claims?policyholderId=1"
+      }
+    },
+    {
+      "name": "Register adjuster",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fullName\": \"Demo Adjuster\",\n  \"email\": \"adjuster@example.com\",\n  \"password\": \"DemoPass123!\",\n  \"role\": \"ADJUSTER\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/register"
+      }
+    },
+    {
+      "name": "Login adjuster",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"adjuster@example.com\",\n  \"password\": \"DemoPass123!\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/login"
+      }
+    },
+    {
+      "name": "Pending approvals",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/approvals/pending"
+      }
+    },
+    {
+      "name": "Approve claim",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"APPROVED\",\n  \"reason\": \"Policy is active and amount is within coverage\",\n  \"reviewer\": \"adjuster@example.com\"\n}"
+        },
+        "url": "{{baseUrl}}/approvals/claim/{{claimId}}/decision"
+      }
+    },
+    {
+      "name": "Reject claim",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"REJECTED\",\n  \"reason\": \"Demo rejection reason\",\n  \"reviewer\": \"adjuster@example.com\"\n}"
+        },
+        "url": "{{baseUrl}}/approvals/claim/{{claimId}}/decision"
+      }
+    },
+    {
+      "name": "Claim history",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/claims/{{claimId}}/history"
+      }
+    },
+    {
+      "name": "Approval history",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/approvals/claim/{{claimId}}/history"
+      }
+    }
+  ]
+}

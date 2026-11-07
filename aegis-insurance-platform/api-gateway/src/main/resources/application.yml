@@ -1,0 +1,40 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins: "http://localhost:5500"
+            allowedMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+            allowedHeaders: ["*"]
+            allowCredentials: true
+      routes:
+        - id: auth
+          uri: lb://AUTH-SERVICE
+          predicates: [Path=/api/auth/**]
+          filters: [StripPrefix=1]
+        - id: policies
+          uri: lb://POLICY-SERVICE
+          predicates: [Path=/api/policies/**]
+          filters: [StripPrefix=1]
+        - id: claims
+          uri: lb://CLAIM-SERVICE
+          predicates: [Path=/api/claims/**]
+          filters: [StripPrefix=1]
+        - id: approvals
+          uri: lb://APPROVAL-SERVICE
+          predicates: [Path=/api/approvals/**]
+          filters: [StripPrefix=1]
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
