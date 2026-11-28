@@ -38,3 +38,5 @@ management:
     web:
       exposure:
         include: health,info,gateway
+jwt:
+  secret: ${JWT_SECRET:AegisDevelopmentSecretKey-ChangeMe-2026-AtLeast32Bytes}
