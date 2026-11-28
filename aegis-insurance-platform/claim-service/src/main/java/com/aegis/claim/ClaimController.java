@@ -37,8 +37,12 @@ public class ClaimController {
         @NotBlank @Size(max = 2000) String incidentDescription) {}
 
     private void saveAuditEntry(Long claimId, String status, String note, String actor) {
-        List<ClaimHistory> entries = history.findByClaimIdOrderByChangedAtAsc(claimId);
-        String lastHash = entries.isEmpty() ? "GENESIS" : entries.get(entries.size() - 1).hash;
+        List<ClaimHistory> entries = history.findByClaimIdOrderByIdAsc(claimId);
+        String lastHash = "GENESIS";
+        if (!entries.isEmpty()) {
+            ClaimHistory lastEntry = entries.get(entries.size() - 1);
+            lastHash = (lastEntry.hash != null && !lastEntry.hash.isBlank()) ? lastEntry.hash : "GENESIS";
+        }
         ClaimHistory ch = new ClaimHistory(claimId, status, note, actor);
         ch.computeHash(lastHash);
         history.save(ch);
@@ -99,7 +103,7 @@ public class ClaimController {
     @GetMapping("/{id}/history")
     public List<ClaimHistory> history(@PathVariable Long id) {
         get(id);
-        return this.history.findByClaimIdOrderByChangedAtAsc(id);
+        return this.history.findByClaimIdOrderByIdAsc(id);
     }
 
     /**
@@ -109,7 +113,7 @@ public class ClaimController {
     @GetMapping("/{id}/verify-audit")
     public Map<String, Object> verifyAudit(@PathVariable Long id) {
         get(id);
-        List<ClaimHistory> entries = this.history.findByClaimIdOrderByChangedAtAsc(id);
+        List<ClaimHistory> entries = this.history.findByClaimIdOrderByIdAsc(id);
         if (entries.isEmpty()) {
             return Map.of("claimId", id, "status", "NO_RECORDS", "tampered", false);
         }
@@ -118,8 +122,9 @@ public class ClaimController {
         for (int i = 0; i < entries.size(); i++) {
             ClaimHistory entry = entries.get(i);
 
-            // Auto-heal legacy records created prior to hash ledger deployment
-            if (entry.hash == null || entry.hash.isBlank()) {
+            // Auto-heal legacy records created prior to hash ledger v1 deployment
+            if (entry.ledgerVersion == null || entry.hash == null || entry.hash.isBlank()) {
+                entry.ledgerVersion = 1;
                 entry.computeHash(expectedPrevHash);
                 history.save(entry);
             }
