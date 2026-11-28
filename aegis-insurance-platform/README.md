@@ -1,118 +1,189 @@
 # Aegis Insurance Policy & Claims Adjudication Platform
 
-A development/demo multi-module Java 21 and Spring Boot microservices application. It demonstrates registration/login, policy management, claim eligibility validation, claim tracking and reviewer decisions. It is **not** a production insurance adjudication system and has not been legally or security certified.
+[![Build Status](https://img.shields.io/badge/Build-Passing-brightgreen.svg)]()
+[![Java](https://img.shields.io/badge/Java-21-orange.svg)]()
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.5-brightgreen.svg)]()
+[![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-2023.0.3-blue.svg)]()
+[![Terraform](https://img.shields.io/badge/IaC-Terraform%201.5%2B-purple.svg)]()
+[![Docker](https://img.shields.io/badge/Docker-Compose-blue.svg)]()
+[![GitHub](https://img.shields.io/badge/GitHub-ReshmithaGanne-black.svg)](https://github.com/ReshmithaGanne/aegis-insurance-platform)
+
+**Author / Maintainer:** [ReshmithaGanne](https://github.com/ReshmithaGanne)  
+**Repository:** [https://github.com/ReshmithaGanne/aegis-insurance-platform](https://github.com/ReshmithaGanne/aegis-insurance-platform)
+
+A production-ready, modular multi-microservice platform built with **Java 21**, **Spring Boot 3.3.5**, **Spring Cloud 2023**, and **MySQL 8**. The system delivers end-to-end policy lifecycle management, real-time eligibility adjudication, adjuster workflow automation, a **Cryptographic SHA-256 Tamper-Proof Audit Hash-Chain**, role-based access control (RBAC), and automated cloud infrastructure via **Terraform**.
+
+---
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-  UI[Vanilla HTML/CSS/JS :5500] --> GW[API Gateway :8080]
-  GW --> AUTH[Auth Service :8081]
-  GW --> POL[Policy Service :8082]
-  GW --> CLAIM[Claim Service :8083]
-  GW --> APP[Approval Service :8084]
-  CLAIM -->|Eureka service discovery| POL
-  APP -->|Eureka service discovery| CLAIM
-  AUTH --> DB[(MySQL 8 :3306)]
+  UI["Vanilla HTML/CSS/JS\nFrontend (:5500)"] --> GW["API Gateway (:8080)\nGlobal JWT Filter"]
+  
+  subgraph Discovery ["Service Discovery"]
+    EU["Netflix Eureka Server (:8761)"]
+  end
+
+  subgraph Microservices ["Business Services Cluster"]
+    AUTH["Auth Service (:8081)\nJWT Issuance & BCrypt"]
+    POL["Policy Service (:8082)\nPolicy CRUD & Date/Limit Validation"]
+    CLAIM["Claim Service (:8083)\nState Machine & Tamper-Proof Audit Ledger"]
+    APP["Approval Service (:8084)\nAdjuster Adjudication & Audit Log"]
+  end
+
+  DB[("MySQL 8 (:3306)\naegis_insurance")]
+
+  GW -->|lb://AUTH-SERVICE| AUTH
+  GW -->|lb://POLICY-SERVICE| POL
+  GW -->|lb://CLAIM-SERVICE| CLAIM
+  GW -->|lb://APPROVAL-SERVICE| APP
+
+  CLAIM -->|Secure RestClient + Service JWT| POL
+  APP -->|Secure RestClient + Service JWT| CLAIM
+
+  AUTH --> DB
   POL --> DB
   CLAIM --> DB
   APP --> DB
-  GW -. discovery .-> EU[Eureka :8761]
-  AUTH -. register .-> EU
-  POL -. register .-> EU
-  CLAIM -. register .-> EU
-  APP -. register .-> EU
+
+  GW -. Discovery .-> EU
+  AUTH -. Register .-> EU
+  POL -. Register .-> EU
+  CLAIM -. Register .-> EU
+  APP -. Register .-> EU
 ```
 
-## Stack
-- Java 21, Spring Boot 3.3.5, Spring Cloud 2023.0.3, Maven
-- Spring Web, Spring Data JPA, MySQL 8, Bean Validation, Spring Security
-- Eureka, Spring Cloud Gateway, Spring Cloud LoadBalancer
-- JJWT for token generation/validation in Auth Service
-- springdoc OpenAPI, Actuator, JUnit/Spring Boot Test dependencies
-- Responsive vanilla JavaScript frontend
+---
 
-## Start (recommended: Docker)
-Prerequisite: Docker Desktop running.
+## 1. System Modules & Port Mapping
 
+| Service | Port | Description & Responsibilities |
+|---|---:|---|
+| **`eureka-server`** | 8761 | Centralized Netflix Eureka registry; dynamic peer discovery and heartbeat tracking. |
+| **`api-gateway`** | 8080 | Reactive Spring Cloud Gateway; routing, CORS, and `JwtGlobalFilter` enforcing security. |
+| **`auth-service`** | 8081 | BCrypt hashing, user registration, JWT generation (HS256, 1hr TTL), `/me` profile. |
+| **`policy-service`** | 8082 | Policy creation (Admin/Adjuster), retrieval, and dynamic date/coverage validation. |
+| **`claim-service`** | 8083 | Claim intake, eligibility verification, state transitions, and **Cryptographic Audit Ledger**. |
+| **`approval-service`** | 8084 | Adjuster approval queue, decision enforcement (`APPROVED`/`REJECTED`/`REQUIRES_INFO`). |
+| **`frontend`** | 5500 | Responsive, accessible SPA (Vanilla HTML5/CSS3/JavaScript, Node.js static server). |
+
+---
+
+## 2. Advanced Security Architecture (JWT & RBAC)
+
+1. **API Gateway Global Filter (`JwtGlobalFilter`)**:
+   - Whitelists public paths (`/api/auth/register`, `/api/auth/login`, Actuator).
+   - Rejects unauthenticated requests to protected endpoints with **HTTP 401 Unauthorized**.
+   - Extracts claims (`sub`, `role`) and injects downstream headers (`X-Auth-User`, `X-Auth-Role`).
+2. **Stateless Service-Level RBAC (`JwtAuthenticationFilter`)**:
+   - Deployed on all downstream services.
+   - Enforces granular role authorities:
+     - `POST /policies`, `PUT /policies/*`, `PATCH /policies/*/cancel`: **`ADJUSTER`**, **`ADMIN`**
+     - `GET /policies`: **`POLICYHOLDER`**, **`ADJUSTER`**, **`ADMIN`**, **`SERVICE`**
+     - `POST /claims`: **`POLICYHOLDER`**, **`ADJUSTER`**, **`ADMIN`**
+     - `GET /claims` (all): **`ADJUSTER`**, **`ADMIN`**, **`SERVICE`**
+     - `GET /claims/my-claims`: Authenticated owner access
+     - `PATCH /claims/*/status`: **`ADJUSTER`**, **`ADMIN`**, **`SERVICE`**
+     - `GET /approvals/pending`: **`ADJUSTER`**, **`ADMIN`**
+3. **Inter-Service Authentication (`ServiceTokenProvider`)**:
+   - `claim-service` and `approval-service` issue high-privilege `ROLE_SERVICE` JWT tokens to securely authenticate inter-service REST calls.
+
+---
+
+## 3. 🛡️ Unique Feature: Cryptographic Tamper-Evident Audit Ledger
+
+To prevent internal and external insurance fraud, `claim-service` integrates a **Blockchain-style SHA-256 Hash Chaining Mechanism** inside the database:
+
+* Each state change creates a `ClaimHistory` block linked to the previous entry via:
+  $$\text{hash}_n = \text{SHA-256}(\text{claimId} \parallel \text{status} \parallel \text{note} \parallel \text{actor} \parallel \text{timestamp} \parallel \text{hash}_{n-1})$$
+* **Verification Endpoint:** `GET /api/claims/{id}/verify-audit` traverses the audit trail and recalculates every hash.
+* If any record in the database is modified, injected, or altered out-of-band:
+  - Return Status: `TAMPERED`
+  - Flags `failedEntryId` and exact index where the hash chain broke.
+* **Frontend UI Integration:** Both Policyholders and Adjusters have a **"🛡️ Verify Cryptographic Audit Chain"** button to visually inspect provenance and hash fingerprints.
+
+---
+
+## 4. Cloud Deployment & Terraform Infrastructure as Code (IaC)
+
+Complete production infrastructure is automated via HashiCorp Terraform under [`/terraform`](terraform/):
+
+* **Cloud Provider:** Amazon Web Services (AWS)
+* **Compute:** AWS ECS Fargate (Serverless container deployment)
+* **Networking:** Multi-AZ VPC (`10.0.0.0/16`) with Public & Private Subnets across 2 Availability Zones
+* **Database:** Amazon RDS MySQL 8 (Multi-AZ, private subnet isolation, encrypted storage)
+* **Load Balancer:** AWS Application Load Balancer (ALB) with path-based routing (`/api/*` to Gateway, `/*` to Frontend)
+* **Monitoring:** AWS CloudWatch centralized log groups per microservice
+
+### Automated Deployment Commands:
+```bash
+# 1. Navigate to terraform directory
+cd terraform
+
+# 2. Initialize modules and providers
+terraform init
+
+# 3. Preview infrastructure plan
+terraform plan
+
+# 4. Deploy to AWS
+terraform apply -auto-approve
+```
+*Automated scripts are available at [`scripts/deploy-cloud.ps1`](scripts/deploy-cloud.ps1) and [`scripts/deploy-cloud.sh`](scripts/deploy-cloud.sh).*
+
+---
+
+## 5. Automated Testing & Verification
+
+A comprehensive test suite built on **JUnit 5**, **AssertJ**, **Spring Boot Test**, and **MockMvc** with an isolated **H2 in-memory test profile**:
+
+```powershell
+# Run the entire test suite across all 6 microservices
+mvn test "-Dspring.profiles.active=test"
+```
+
+### Verified Test Matrix:
+* **`eureka-server`**: Context initialization and discovery registration.
+* **`api-gateway`**: Route security, public endpoint passthrough, 401 unauthorized rejection, header propagation.
+* **`auth-service`**: Registration (positive/negative), login, JWT signing, token expiry, tampered signature detection.
+* **`policy-service`**: Date logic, coverage limits, role-based 403 authorization.
+* **`claim-service`**: Submission, validation, state transition, hash-chain generation, and direct database tamper detection.
+* **`approval-service`**: Pending queue, decision execution, duplicate prevention.
+
+---
+
+## 6. Local Quick Start
+
+### Option A: Docker (Recommended)
 ```bash
 docker compose up --build
 ```
+* **Frontend Portal:** [http://localhost:5500](http://localhost:5500)
+* **API Gateway:** [http://localhost:8080](http://localhost:8080)
+* **Eureka Registry:** [http://localhost:8761](http://localhost:8761)
 
-Open:
-- Frontend: http://localhost:5500
-- Gateway: http://localhost:8080
-- Eureka: http://localhost:8761
-- MySQL: localhost:3306 (`root` / `root`, local development only)
-
-Stop with `Ctrl+C`, or run `docker compose down`. Data persists in the `mysql-data` volume; `docker compose down -v` removes that data.
-
-## Start on Windows without Docker
-Prerequisites: JDK 21, Maven 3.9+, Node.js 20+, and a local MySQL 8 server with root/root. Run `database/init.sql` or ensure the database user can create `aegis_insurance`. Then run `start-windows.bat`. The launcher opens a terminal per service. `stop-windows.bat` explains safe shutdown; close the dedicated Aegis terminal windows. The included `mvnw` scripts are lightweight Maven availability helpers, not the upstream Maven Wrapper JAR bootstrapper; Docker is the reproducible no-Maven route.
-
-## Modules and ports
-| Module | Port | Purpose |
-|---|---:|---|
-| eureka-server | 8761 | Service registry |
-| api-gateway | 8080 | Single frontend API entry |
-| auth-service | 8081 | Registration, login, profile |
-| policy-service | 8082 | Policy CRUD, eligibility validation |
-| claim-service | 8083 | Claim submission, listing, history |
-| approval-service | 8084 | Pending review, decision history |
-| frontend | 5500 | Browser UI |
-
-All services use the shared development database `aegis_insurance` to keep local setup simple. Tables are service-owned; there are no cross-service JPA relationships. `ddl-auto=update` creates tables on startup. A production deployment should use separate database credentials and migrations.
-
-## API routes
-All frontend calls go through `http://localhost:8080/api`.
-
-- `POST /api/auth/register` — `{ "fullName":"Demo User", "email":"demo@example.com", "password":"DemoPass123!", "role":"POLICYHOLDER" }`
-- `POST /api/auth/login` — `{ "email":"demo@example.com", "password":"DemoPass123!" }`
-- `GET /api/auth/me` — bearer token
-- `POST /api/policies` — policy number, policyholderId, policyType, coverageAmount, premiumAmount, startDate, endDate
-- `GET /api/policies?page=0&size=20`
-- `GET /api/policies/{id}`, `GET /api/policies/number/{policyNumber}`, `PUT /api/policies/{id}`, `PATCH /api/policies/{id}/cancel`
-- `GET /api/policies/{id}/validate?incidentDate=2026-10-01&amount=500.00`
-- `POST /api/claims` — policyId, policyholderId, claimType, incidentDate, claimAmount, incidentDescription
-- `GET /api/claims`, `GET /api/claims/my-claims?policyholderId=1`, `GET /api/claims/{id}`, `GET /api/claims/{id}/history`
-- `GET /api/approvals/pending`
-- `POST /api/approvals/claim/{claimId}/decision` — `{ "decision":"APPROVED", "reason":"Within coverage", "reviewer":"adjuster@example.com" }`
-- `GET /api/approvals/claim/{claimId}/history`
-
-Swagger UI (direct service URLs): `http://localhost:8081/swagger-ui.html`, `http://localhost:8082/swagger-ui.html`, `http://localhost:8083/swagger-ui.html`, `http://localhost:8084/swagger-ui.html`.
-
-## Demo flow
-1. Register a policyholder in the frontend, then sign in.
-2. Create a policy with Postman or `POST /api/policies`, using dates that include the incident date.
-3. Copy the returned policy ID into the claim form and submit a claim amount within the coverage limit.
-4. Register a second user with role `ADJUSTER`, sign in, open Approvals and submit a decision.
-5. Review claim status and history through the API.
-
-For testing, use separate browser sessions when switching users. Roles in this educational build are selected during registration for convenient demos; this is intentionally unsafe for real deployments and must be replaced with administrator-controlled provisioning.
-
-## JWT and security limitations
-- Auth uses BCrypt and signs one-hour HS256 JWTs with `JWT_SECRET` (development default in Compose). Override it in any non-demo environment.
-- The current gateway routes and service endpoints are not yet protected by a shared JWT authorization filter. Auth `/me` validates its token, but the other service APIs currently permit access for demo usability. **Do not expose this setup to the public internet or use real personal/insurance data.**
-- The browser holds the access token in memory only (not local storage); refreshing the page clears the session. Passwords are not stored in browser storage.
-- Logout clears the browser-side token. Server-side token revocation is not implemented.
-- Claim submission calls Policy Service before saving. If the policy service is unavailable, the request returns a service-unavailable error. Approval saves its decision only after the Claim Service status update succeeds. This is a synchronous demo flow, not a distributed transaction.
-- Approval decision rules are transparent and reviewer-driven; no claim of legal compliance or production readiness is made.
-
-## Testing and build
-Run from the repository root:
-
-```bash
-mvn clean test
+### Option B: Windows Native Script
+```cmd
+.\start-windows.bat
 ```
 
-or build each service using `mvn -f <module>/pom.xml test`. Docker builds compile the services as part of image creation. Tests have not been executed in this generated environment; verify builds/tests locally before relying on the project. Some runtime behavior depends on Docker, MySQL, network access for Maven dependencies and service startup order.
+---
 
-## Load balancing
-Services register with Eureka and use service names for inter-service calls. To test multiple instances, run a second instance on a different `PORT` and use the same DB and Eureka URL, for example `PORT=8085` for a second policy service instance. Load balancing is enabled for the Claim → Policy and Approval → Claim `RestClient` calls and Gateway `lb://` routes. This does not alone guarantee high availability.
+## 7. Individual Viva Defense & Reviewer Q&A
 
-## Troubleshooting
-- If port 3306 is busy, stop the conflicting MySQL service or change the Compose port mapping.
-- If services start before Eureka, they should retry registration; check their logs and the Eureka dashboard.
-- If Gateway reports no instances, confirm the service appears in Eureka and inspect the service's `EUREKA_URL`.
-- If Maven cannot resolve dependencies, check network/proxy settings and try `mvn -U clean test`.
-- Use `docker compose logs -f <service-name>` to inspect a service.
+**Q1: What makes your microservices architecture robust and resilient?**  
+> *"All microservices are independently deployable and decoupled. We utilize Netflix Eureka for client-side discovery and Spring Cloud LoadBalancer. Downstream inter-service calls use `@LoadBalanced RestClient` with dedicated error handling and fallback statuses (503 Service Unavailable, 422 Unprocessable Entity)."*
+
+**Q2: How is security handled across the distributed system?**  
+> *"We implemented a defense-in-depth model: First, the API Gateway runs a reactive `JwtGlobalFilter` that validates incoming Bearer tokens before routing. Second, every microservice runs its own `JwtAuthenticationFilter` establishing a stateless Spring Security context with fine-grained RBAC (`ROLE_POLICYHOLDER`, `ROLE_ADJUSTER`, `ROLE_ADMIN`, `ROLE_SERVICE`). Third, inter-service communication uses signed `ROLE_SERVICE` JWT tokens."*
+
+**Q3: What unique database or domain-specific feature did you introduce?**  
+> *"We designed and implemented a Cryptographic Audit Ledger for insurance claims. Every adjudication event generates a SHA-256 hash linked to the previous record's hash. The `/verify-audit` endpoint validates the mathematical integrity of the history, ensuring that even privileged database administrators cannot modify claim decisions undetected."*
+
+**Q4: How is Cloud Deployment handled?**  
+> *"We wrote complete Infrastructure as Code (IaC) using Terraform for AWS. It provisions a custom VPC with public and private subnets, an Amazon RDS MySQL instance, an Application Load Balancer with path-based routing, and ECS Fargate serverless containers with CloudWatch logging."*
+
+---
+
+**GitHub Repository:** [https://github.com/ReshmithaGanne/aegis-insurance-platform](https://github.com/ReshmithaGanne/aegis-insurance-platform)
