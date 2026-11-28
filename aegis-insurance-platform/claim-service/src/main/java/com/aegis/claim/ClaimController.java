@@ -36,6 +36,14 @@ public class ClaimController {
         @NotNull @DecimalMin("0.01") BigDecimal claimAmount,
         @NotBlank @Size(max = 2000) String incidentDescription) {}
 
+    private void saveAuditEntry(Long claimId, String status, String note, String actor) {
+        List<ClaimHistory> entries = history.findByClaimIdOrderByChangedAtAsc(claimId);
+        String lastHash = entries.isEmpty() ? "GENESIS" : entries.get(entries.size() - 1).hash;
+        ClaimHistory ch = new ClaimHistory(claimId, status, note, actor);
+        ch.computeHash(lastHash);
+        history.save(ch);
+    }
+
     @PostMapping
     public ResponseEntity<?> submit(@Valid @RequestBody ClaimRequest r) {
         if (repo.existsByPolicyIdAndIncidentDateAndPolicyholderId(r.policyId(), r.incidentDate(), r.policyholderId()))
@@ -68,8 +76,8 @@ public class ClaimController {
         c.claimAmount = r.claimAmount();
         c.incidentDescription = r.incidentDescription();
         c = repo.save(c);
-        history.save(new ClaimHistory(c.id, "SUBMITTED",
-            "Claim submitted and policy eligibility validated", "SYSTEM"));
+
+        saveAuditEntry(c.id, "SUBMITTED", "Claim submitted and policy eligibility validated", "SYSTEM");
 
         return ResponseEntity.created(URI.create("/claims/" + c.id)).body(c);
     }
@@ -94,6 +102,52 @@ public class ClaimController {
         return this.history.findByClaimIdOrderByChangedAtAsc(id);
     }
 
+    /**
+     * Unique Database Feature: Verifies the cryptographic chain of custody of the claim audit log.
+     * Detects if any record was modified, injected, or tampered with directly in the database.
+     */
+    @GetMapping("/{id}/verify-audit")
+    public Map<String, Object> verifyAudit(@PathVariable Long id) {
+        get(id);
+        List<ClaimHistory> entries = this.history.findByClaimIdOrderByChangedAtAsc(id);
+        if (entries.isEmpty()) {
+            return Map.of("claimId", id, "status", "NO_RECORDS", "tampered", false);
+        }
+
+        String expectedPrevHash = "GENESIS";
+        for (int i = 0; i < entries.size(); i++) {
+            ClaimHistory entry = entries.get(i);
+            if (!expectedPrevHash.equals(entry.previousHash)) {
+                return Map.of(
+                    "claimId", id,
+                    "status", "TAMPERED",
+                    "tampered", true,
+                    "failedEntryId", entry.id,
+                    "reason", "Previous hash mismatch at record index " + i
+                );
+            }
+            String calculated = entry.calculateHash(entry.previousHash);
+            if (!calculated.equals(entry.hash)) {
+                return Map.of(
+                    "claimId", id,
+                    "status", "TAMPERED",
+                    "tampered", true,
+                    "failedEntryId", entry.id,
+                    "reason", "Content signature invalidated at record index " + i
+                );
+            }
+            expectedPrevHash = entry.hash;
+        }
+
+        return Map.of(
+            "claimId", id,
+            "status", "VERIFIED_INTACT",
+            "tampered", false,
+            "totalEntries", entries.size(),
+            "latestHash", expectedPrevHash
+        );
+    }
+
     @PatchMapping("/{id}/status")
     public Claim status(@PathVariable Long id,
                         @RequestParam String status,
@@ -108,7 +162,8 @@ public class ClaimController {
         c.status = status;
         if ("REJECTED".equals(status)) c.rejectionReason = reason;
         c = repo.save(c);
-        history.save(new ClaimHistory(c.id, status, reason, "APPROVAL-SERVICE"));
+
+        saveAuditEntry(c.id, status, reason, "APPROVAL-SERVICE");
         return c;
     }
 }

@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -222,5 +223,48 @@ class ClaimControllerTest {
 
         Claim updated = repo.findById(id).orElseThrow();
         assertThat(updated.status).isEqualTo("APPROVED");
+    }
+
+    // ─── Cryptographic Hash-Chain Audit Verification ─────────────────────────────
+
+    @Test
+    @DisplayName("GET /claims/{id}/verify-audit — returns VERIFIED_INTACT for valid chain")
+    void verifyAuditIntact() throws Exception {
+        Long id = seedClaim("SUBMITTED");
+        // Status transitions automatically generate linked SHA-256 hashes
+        mvc.perform(patch("/claims/" + id + "/status")
+                .param("status", "UNDER_REVIEW")
+                .header("Authorization", "Bearer " + makeToken("ADJUSTER")));
+        mvc.perform(patch("/claims/" + id + "/status")
+                .param("status", "APPROVED")
+                .header("Authorization", "Bearer " + makeToken("ADJUSTER")));
+
+        mvc.perform(get("/claims/" + id + "/verify-audit")
+                .header("Authorization", "Bearer " + makeToken("ADJUSTER")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("VERIFIED_INTACT"))
+            .andExpect(jsonPath("$.tampered").value(false))
+            .andExpect(jsonPath("$.totalEntries").value(2));
+    }
+
+    @Test
+    @DisplayName("GET /claims/{id}/verify-audit — detects tampering if a record is modified in DB")
+    void verifyAuditDetectsTampering() throws Exception {
+        Long id = seedClaim("SUBMITTED");
+        mvc.perform(patch("/claims/" + id + "/status")
+                .param("status", "UNDER_REVIEW")
+                .header("Authorization", "Bearer " + makeToken("ADJUSTER")));
+
+        // Simulate unauthorized database direct alteration
+        List<ClaimHistory> history = historyRepo.findByClaimIdOrderByChangedAtAsc(id);
+        ClaimHistory entry = history.get(0);
+        entry.note = "MALICIOUSLY_ALTERED_NOTE";
+        historyRepo.save(entry);
+
+        mvc.perform(get("/claims/" + id + "/verify-audit")
+                .header("Authorization", "Bearer " + makeToken("ADJUSTER")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("TAMPERED"))
+            .andExpect(jsonPath("$.tampered").value(true));
     }
 }
