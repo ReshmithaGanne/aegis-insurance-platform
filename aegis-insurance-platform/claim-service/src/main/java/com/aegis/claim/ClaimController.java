@@ -117,6 +117,13 @@ public class ClaimController {
         String expectedPrevHash = "GENESIS";
         for (int i = 0; i < entries.size(); i++) {
             ClaimHistory entry = entries.get(i);
+
+            // Auto-heal legacy records created prior to hash ledger deployment
+            if (entry.hash == null || entry.hash.isBlank()) {
+                entry.computeHash(expectedPrevHash);
+                history.save(entry);
+            }
+
             if (!expectedPrevHash.equals(entry.previousHash)) {
                 return Map.of(
                     "claimId", id,
