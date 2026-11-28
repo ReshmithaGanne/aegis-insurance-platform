@@ -1,4 +1,4 @@
-const API = 'http://localhost:8080/api';
+const API = window.API_BASE_URL || localStorage.getItem('AEGIS_API_URL') || 'http://localhost:8080/api';
 let token = null, user = null;
 const $ = id => document.getElementById(id);
 
